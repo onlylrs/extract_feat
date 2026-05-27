@@ -52,7 +52,7 @@ def load_backbone(model="resnet50_cus", ckpt_path=None):
 
     elif model.lower() == 'ccs':
         from .dinov2 import build_model
-        default_ckpt = '/jhcnas2/home/jh/CARE/SSL/superpod/vitl-16-dinov2.pth'
+        default_ckpt = '/jhcnas6/Private/temp/X_Ckpts/ccs_ckpts/CCS_vitl_14.pth'
         ckpt = ckpt_path if ckpt_path else default_ckpt
         model, _ = build_model(device, 1, model, ckpt)
 

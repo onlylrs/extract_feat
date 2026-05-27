@@ -41,7 +41,7 @@ def load_backbone(model="resnet50_cus", ckpt_path=None):
     if model_key in {"dinov2", "ccs", "cytofm"}:
         os.environ.setdefault("XFORMERS_DISABLED", "1")
     if model_key == "ccs" and ckpt_path is None:
-        ckpt_path = str(_CARE_ROOT / "SSL/superpod/vitl-16-dinov2.pth")
+        ckpt_path = "/jhcnas6/Private/temp/X_Ckpts/ccs_ckpts/CCS_vitl_14.pth"
     elif model_key == "cytofm" and ckpt_path is None:
         ckpt_path = str(_CARE_ROOT / "SSL/superpod/vitl-16-cytofm.pth")
     return _load_reference_models().load_backbone(model=model, ckpt_path=ckpt_path)
