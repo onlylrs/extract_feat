@@ -55,12 +55,26 @@ class StreamingPatchDataset(Dataset):
 
     def __getitem__(self, index):
         path = self.patch_files[index]
-        with Image.open(path) as image:
-            return self.transform(image.convert("RGB"))
+        try:
+            with Image.open(path) as image:
+                return self.transform(image.convert("RGB")), str(path), None
+        except Exception as exc:
+            return None, str(path), f"{type(exc).__name__}: {exc}"
 
 
 def sorted_patch_files(slide_path):
     return [path for path in sorted(Path(slide_path).rglob("*")) if path.is_file()]
+
+
+def collate_readable_patches(batch):
+    tensors = []
+    failures = []
+    for tensor, path, error in batch:
+        if error is None:
+            tensors.append(tensor)
+        else:
+            failures.append((path, error))
+    return tensors, failures
 
 
 class WSIJsonInstanceDataset:

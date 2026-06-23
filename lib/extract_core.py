@@ -4,7 +4,7 @@ import os
 import torch
 from torch.utils.data import DataLoader
 
-from lib.datasets import StreamingPatchDataset, sorted_patch_files
+from lib.datasets import StreamingPatchDataset, collate_readable_patches, sorted_patch_files
 from lib.manifest import build_output_path, parse_manifest_line
 
 
@@ -38,6 +38,7 @@ def extract_sample_features_streaming(
         "shuffle": False,
         "num_workers": num_workers,
         "pin_memory": device.type == "cuda",
+        "collate_fn": collate_readable_patches,
     }
     if num_workers > 0:
         loader_kwargs["prefetch_factor"] = prefetch_factor
@@ -45,28 +46,47 @@ def extract_sample_features_streaming(
     loader = DataLoader(dataset, **loader_kwargs)
 
     outputs = []
-    for batch in loader:
-        batch = batch.to(device, non_blocking=device.type == "cuda")
+    read_failures = []
+    valid_instances = 0
+    for tensors, failures in loader:
+        read_failures.extend(failures)
+        if not tensors:
+            continue
+
+        batch = torch.stack(tensors).to(device, non_blocking=device.type == "cuda")
         with torch.inference_mode():
             outputs.append(model(batch).cpu())
+        valid_instances += len(tensors)
+
+    if valid_instances < min_instances:
+        raise ValueError(f"min_instances not reached: {valid_instances} < {min_instances}")
 
     stats = {
         "candidate_instances": len(patch_files),
-        "valid_instances": len(patch_files),
+        "valid_instances": valid_instances,
         "missing_files": 0,
-        "read_failures": 0,
+        "read_failures": len(read_failures),
         "streaming": 1,
         "num_workers": num_workers,
     }
+    if read_failures:
+        stats["first_read_failure"] = read_failures[0][0]
     return torch.cat(outputs, dim=0), stats
 
 
 def save_sample_features(features, output_path):
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = output_path.with_suffix(output_path.suffix + ".tmp")
-    torch.save(features, tmp_path)
-    os.replace(tmp_path, output_path)
+    tmp_path = output_path.with_name(f"{output_path.name}.tmp.{os.getpid()}")
+    try:
+        torch.save(features, tmp_path)
+        os.replace(tmp_path, output_path)
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def run_manifest_extraction(
@@ -99,6 +119,8 @@ def run_manifest_extraction(
 
     planned = []
     skipped_existing = 0
+    skipped_duplicate = 0
+    seen_output_paths = set()
     for line_index, line in enumerate(lines):
         if line_index % world_size != rank:
             continue
@@ -108,6 +130,12 @@ def run_manifest_extraction(
             skipped_existing += 1
             log_fn(f"[SKIP_EXISTING] {slide_id}: output exists at {output_path}")
             continue
+        output_key = str(output_path)
+        if output_key in seen_output_paths:
+            skipped_duplicate += 1
+            log_fn(f"[SKIP_DUPLICATE] {slide_id}: duplicate output path {output_path}")
+            continue
+        seen_output_paths.add(output_key)
         planned.append((slide_id, normalized_path, output_path))
 
     total_samples = len(lines)
@@ -115,7 +143,8 @@ def run_manifest_extraction(
     completed_samples = 0
     log_fn(
         f"[PLAN] total_samples={total_samples} rank={rank} world_size={world_size} "
-        f"pending_samples={len(planned)} skipped_existing={skipped_existing}"
+        f"pending_samples={len(planned)} skipped_existing={skipped_existing} "
+        f"skipped_duplicate={skipped_duplicate}"
     )
 
     for index, (slide_id, normalized_path, output_path) in enumerate(planned, start=1):
@@ -165,5 +194,6 @@ def run_manifest_extraction(
 
     log_fn(
         f"[SUMMARY] total_samples={total_samples} completed_samples={completed_samples} "
-        f"failed_samples={failed_samples} skipped_existing={skipped_existing}"
+        f"failed_samples={failed_samples} skipped_existing={skipped_existing} "
+        f"skipped_duplicate={skipped_duplicate}"
     )
