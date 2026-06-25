@@ -5,6 +5,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from lib.datasets import StreamingPatchDataset, collate_readable_patches, sorted_patch_files
+from lib.extraction.cluster import CLUSTER_CAPABLE_BACKBONES, extract_sample_cluster_features_streaming
 from lib.manifest import build_output_path, parse_manifest_line
 
 
@@ -89,6 +90,21 @@ def save_sample_features(features, output_path):
         raise
 
 
+def _cast_feature_object(features, save_dtype):
+    if save_dtype == "float32":
+        return features
+    if save_dtype != "float16":
+        raise ValueError(f"Unsupported save_dtype: {save_dtype}")
+    if torch.is_tensor(features):
+        return features.to(torch.float16) if features.is_floating_point() else features
+    if isinstance(features, dict):
+        return {
+            key: value.to(torch.float16) if torch.is_tensor(value) and value.is_floating_point() else value
+            for key, value in features.items()
+        }
+    return features
+
+
 def run_manifest_extraction(
     infer_set,
     dataset_name,
@@ -105,6 +121,12 @@ def run_manifest_extraction(
     prefetch_factor=2,
     streaming=True,
     log_fn=print,
+    feature_mode="cls",
+    backbone_name=None,
+    cluster_k=4,
+    cluster_iterations=8,
+    min_instances=None,
+    save_dtype="float32",
 ):
     if world_size < 1:
         raise ValueError("world_size must be >= 1")
@@ -113,6 +135,21 @@ def run_manifest_extraction(
     dataset_cls = dataset_map[dataset_name]
     expect_json = getattr(dataset_cls, "expect_json", dataset_name == "json")
     dataset = dataset_cls(transform=transform)
+    effective_min_instances = min_instances if min_instances is not None else getattr(dataset, "min_instances", 50)
+
+    cluster_mode_active = feature_mode == "cls_cluster"
+    if cluster_mode_active and backbone_name not in CLUSTER_CAPABLE_BACKBONES:
+        log_fn(
+            f"[CONFIG] feature_mode=cls_cluster ignored for backbone={backbone_name}; "
+            f"only {sorted(CLUSTER_CAPABLE_BACKBONES)} support cluster tokens. Falling back to feature_mode=cls"
+        )
+        cluster_mode_active = False
+    if cluster_mode_active and (dataset_name != "patch" or not streaming):
+        log_fn(
+            f"[CONFIG] feature_mode=cls_cluster requires dataset=patch and streaming loader; "
+            f"got dataset={dataset_name} streaming={streaming}. Falling back to feature_mode=cls"
+        )
+        cluster_mode_active = False
 
     with open(infer_set, "r", encoding="utf-8") as handle:
         lines = [line for line in handle.readlines() if line.strip()]
@@ -150,14 +187,28 @@ def run_manifest_extraction(
     for index, (slide_id, normalized_path, output_path) in enumerate(planned, start=1):
         log_fn(f"[PROGRESS] {index}/{len(planned)} sample={slide_id}")
         try:
-            if streaming and dataset_name == "patch":
+            if cluster_mode_active:
+                features, stats = extract_sample_cluster_features_streaming(
+                    sample_path=normalized_path,
+                    transform=transform,
+                    model=model,
+                    batch_size=batch_size,
+                    device=device,
+                    backbone_name=backbone_name,
+                    cluster_k=cluster_k,
+                    cluster_iterations=cluster_iterations,
+                    min_instances=effective_min_instances,
+                    num_workers=num_workers,
+                    prefetch_factor=prefetch_factor,
+                )
+            elif streaming and dataset_name == "patch":
                 features, stats = extract_sample_features_streaming(
                     sample_path=normalized_path,
                     transform=transform,
                     model=model,
                     batch_size=batch_size,
                     device=device,
-                    min_instances=getattr(dataset, "min_instances", 50),
+                    min_instances=effective_min_instances,
                     num_workers=num_workers,
                     prefetch_factor=prefetch_factor,
                 )
@@ -187,7 +238,7 @@ def run_manifest_extraction(
             log_fn(f"[ERROR] {slide_id}: {type(exc).__name__}: {exc}")
             continue
 
-        save_sample_features(features, output_path)
+        save_sample_features(_cast_feature_object(features, save_dtype), output_path)
         completed_samples += 1
         stats_parts = " ".join(f"{key}={value}" for key, value in sorted(stats.items()))
         log_fn(f"[DONE] {slide_id}: {stats_parts} output={output_path}")

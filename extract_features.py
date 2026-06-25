@@ -4,7 +4,7 @@ import os
 import torch
 
 from lib.datasets import Cervix_WSI_MIL, Cervix_WSI_MIL_JSON, WSIJsonInstanceDataset, WSIPatchDataset
-from lib.extract_core import run_manifest_extraction
+from lib.extraction import run_manifest_extraction
 from lib.models import get_custom_transformer, load_backbone
 
 
@@ -26,6 +26,8 @@ BACKBONES = [
     "smartcyto_clip_vit_l16",
 ]
 
+FEATURE_MODES = ["cls", "cls_cluster"]
+SAVE_DTYPES = ["float32", "float16"]
 DATASET_MAP = {
     "patch": WSIPatchDataset,
     "json": WSIJsonInstanceDataset,
@@ -46,6 +48,15 @@ def parse_args():
     parser.add_argument("--num_workers", type=int, default=8, help="Patch DataLoader workers for patch manifests")
     parser.add_argument("--prefetch_factor", type=int, default=4, help="DataLoader prefetch factor when workers > 0")
     parser.add_argument("--legacy_loading", action="store_true", help="Use the previous eager patch loading path")
+    parser.add_argument("--feature_mode", default="cls", choices=FEATURE_MODES,
+                        help="Extract features mode: cls (default, save [N, D] cls tokens) or cls_cluster (save dict with k cluster tokens + original cls)")
+    parser.add_argument("--cluster_k", type=int, default=4, help="Number of cluster tokens per patch (default: 4). Only used for feature_mode=cls_cluster.")
+    parser.add_argument("--cluster_iterations", type=int, default=8,
+                        help="K-means iterations for local patch clustering (default: 8). Only used for feature_mode=cls_cluster.")
+    parser.add_argument("--save_dtype", default="float32", choices=SAVE_DTYPES,
+                        help="Feature dtype used when saving .pt outputs. Default preserves previous float32 behavior; float16 reduces file size.")
+    parser.add_argument("--min_instances", type=int, default=None,
+                        help="Minimum number of valid patch instances (default: use dataset default, typically 50). Only applies when dataset=patch.")
     return parser.parse_args()
 
 
@@ -80,6 +91,12 @@ def main(args=None):
         num_workers=args.num_workers,
         prefetch_factor=args.prefetch_factor,
         streaming=not args.legacy_loading,
+        feature_mode=args.feature_mode,
+        backbone_name=args.backbone_model,
+        cluster_k=args.cluster_k,
+        cluster_iterations=args.cluster_iterations,
+        min_instances=args.min_instances,
+        save_dtype=args.save_dtype,
     )
 
 
