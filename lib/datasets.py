@@ -6,6 +6,8 @@ import random
 from PIL import Image
 from torch.utils.data import Dataset
 
+from lib.tar_patches import PatchEntryReader, discover_patch_entries
+
 
 class WSIPatchDataset:
     expect_json = False
@@ -26,16 +28,18 @@ class WSIPatchDataset:
             "missing_files": 0,
             "candidate_instances": 0,
         }
-        for file_path in sorted(Path(slide_path).rglob("*")):
-            if not file_path.is_file():
-                continue
-            stats["candidate_instances"] += 1
-            try:
-                with Image.open(file_path) as image:
-                    outputs.append(self.transform(image.convert("RGB")))
-            except Exception:
-                stats["read_failures"] += 1
-                continue
+        entries = discover_patch_entries(slide_path)
+        reader = PatchEntryReader()
+        try:
+            for entry in entries:
+                stats["candidate_instances"] += 1
+                try:
+                    outputs.append(self.transform(reader.read(entry)))
+                except Exception:
+                    stats["read_failures"] += 1
+                    continue
+        finally:
+            reader.close()
 
         stats["valid_instances"] = len(outputs)
         if len(outputs) < self.min_instances:
@@ -46,24 +50,25 @@ class WSIPatchDataset:
 class StreamingPatchDataset(Dataset):
     """Patch dataset that preserves sorted filename order while loading lazily."""
 
-    def __init__(self, patch_files, transform):
-        self.patch_files = list(patch_files)
+    def __init__(self, patch_entries, transform):
+        self.patch_entries = list(patch_entries)
         self.transform = transform
+        self.reader = PatchEntryReader()
 
     def __len__(self):
-        return len(self.patch_files)
+        return len(self.patch_entries)
 
     def __getitem__(self, index):
-        path = self.patch_files[index]
+        entry = self.patch_entries[index]
         try:
-            with Image.open(path) as image:
-                return self.transform(image.convert("RGB")), str(path), None
+            return self.transform(self.reader.read(entry)), str(entry), None
         except Exception as exc:
-            return None, str(path), f"{type(exc).__name__}: {exc}"
+            return None, str(entry), f"{type(exc).__name__}: {exc}"
 
 
 def sorted_patch_files(slide_path):
-    return [path for path in sorted(Path(slide_path).rglob("*")) if path.is_file()]
+    """Backward-compatible alias returning loose files or TAR member references."""
+    return discover_patch_entries(slide_path)
 
 
 def collate_readable_patches(batch):
@@ -163,21 +168,22 @@ class WSIJsonInstanceDataset:
         if not patch_dir.exists():
             return []
 
-        patch_files = [path for path in sorted(patch_dir.rglob("*")) if path.is_file()]
-        if not patch_files:
+        patch_entries = discover_patch_entries(patch_dir)
+        if not patch_entries:
             return []
 
         sample_count = random.randint(self.fallback_min_instances, self.fallback_max_instances)
-        if len(patch_files) >= sample_count:
-            chosen = random.sample(patch_files, k=sample_count)
+        if len(patch_entries) >= sample_count:
+            chosen = random.sample(patch_entries, k=sample_count)
         else:
-            chosen = [random.choice(patch_files) for _ in range(sample_count)]
+            chosen = [random.choice(patch_entries) for _ in range(sample_count)]
 
         outputs = []
-        for patch_file in chosen:
-            try:
-                with Image.open(patch_file) as image:
-                    rgb_image = image.convert("RGB")
+        reader = PatchEntryReader()
+        try:
+            for patch_entry in chosen:
+                try:
+                    rgb_image = reader.read(patch_entry)
                     width, height = rgb_image.size
                     crop_w = random.randint(max(1, width // 4), width)
                     crop_h = random.randint(max(1, height // 4), height)
@@ -185,8 +191,10 @@ class WSIJsonInstanceDataset:
                     y = random.randint(0, max(0, height - crop_h))
                     cropped = rgb_image.crop((x, y, x + crop_w, y + crop_h))
                     outputs.append(self.transform(cropped))
-            except Exception:
-                continue
+                except Exception:
+                    continue
+        finally:
+            reader.close()
         return outputs
 
     def _infer_center(self, json_file):

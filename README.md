@@ -28,6 +28,10 @@ Example input.txt:
 ```
 （引号可有可无）
 
+每行目录既可以包含普通 JPEG/PNG patch，也可以包含
+`shard-000000.tar` 形式的 TAR 分片；程序会自动识别。检测到 TAR 后只读取分片成员，
+不会重复读取同目录下的 `preview/` 样本。
+
 If input.txt is relative path, add `--patch_root`. Example:
 
 input.txt:
@@ -49,3 +53,12 @@ CUDA_VISIBLE_DEVICES=0 ./run_extract.sh \
 
 
 Other configs see `parse_args()` in `extract_features.py`.
+
+POH SmartCyto backbone：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 ./run_extract.sh \
+  --backbone_model smartcyto_clip_vit_l16 \
+  --infer_set generated_splits/poh/poh_infer.txt \
+  --output_folder /jhcnas6/Private/POH/feat/smartcyto_clip_vit_l16
+```
