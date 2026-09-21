@@ -63,6 +63,10 @@ def load_backbone(model="resnet50_cus", ckpt_path=None):
         ckpt = ckpt_path if ckpt_path else default_ckpt
         model, _ = build_model(device, 1, model, ckpt_path)
 
+    elif model.lower() == 'crown':
+        from .crown import get_crown_model
+        model = get_crown_model(device, ckpt_path=ckpt_path)
+
     elif model == "dinov2":
         model = load_dinov2()
 
@@ -150,6 +154,10 @@ def get_custom_transformer(model_name):
     elif model_name.lower() in ['gpfm', 'ccs', 'cytofm', 'dinov2']:
         from .dinov2 import build_transform
         custom_trans = build_transform()
+
+    elif model_name.lower() == 'crown':
+        from .crown import get_crown_transform
+        custom_trans = get_crown_transform()
 
     elif model_name.lower() == 'h-optimus-0':
         from .h_optimus_0 import get_trans

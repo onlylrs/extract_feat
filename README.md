@@ -65,3 +65,15 @@ CUDA_VISIBLE_DEVICES=0 ./run_extract.sh \
   --infer_set generated_splits/poh/poh_infer.txt \
   --output_folder /jhcnas6/Private/POH/feat/smartcyto_clip_vit_l16
 ```
+
+CROWN backbone（默认权重路径为
+`/jhcnas6/Private/temp/X_Ckpts/crono_ckpts/CROWN.pth`）：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 ./run_extract.sh \
+  --backbone_model crown \
+  --infer_set /path/to/input.txt \
+  --output_folder /path/to/out
+```
+
+也可以用 `--ckpt /path/to/CROWN.pth` 覆盖默认权重路径。

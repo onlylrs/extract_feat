@@ -38,7 +38,7 @@ def load_backbone(model="resnet50_cus", ckpt_path=None):
     model_key = model.lower()
     if model_key in _DINOV3_BACKBONES:
         return load_dinov3_backbone(model_key, ckpt_path=ckpt_path)
-    if model_key in {"dinov2", "ccs", "cytofm"}:
+    if model_key in {"dinov2", "ccs", "cytofm", "crown"}:
         os.environ.setdefault("XFORMERS_DISABLED", "1")
     if model_key == "ccs" and ckpt_path is None:
         ckpt_path = "/jhcnas6/Private/temp/X_Ckpts/ccs_ckpts/CCS_vitl_14.pth"

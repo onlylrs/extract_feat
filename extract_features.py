@@ -22,6 +22,7 @@ BACKBONES = [
     "h-optimus-1",
     "ccs",
     "cytofm",
+    "crown",
     "dinov3",
     "smartcyto_clip_vit_l16",
 ]
