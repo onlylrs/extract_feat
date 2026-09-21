@@ -28,6 +28,7 @@ BACKBONES = [
 
 FEATURE_MODES = ["cls", "cls_cluster"]
 SAVE_DTYPES = ["float32", "float16"]
+DEFAULT_OUTPUT_MODE = 0o777
 DATASET_MAP = {
     "patch": WSIPatchDataset,
     "json": WSIJsonInstanceDataset,
@@ -57,7 +58,24 @@ def parse_args():
                         help="Feature dtype used when saving .pt outputs. Default preserves previous float32 behavior; float16 reduces file size.")
     parser.add_argument("--min_instances", type=int, default=None,
                         help="Minimum number of valid patch instances (default: use dataset default, typically 50). Only applies when dataset=patch.")
+    parser.add_argument(
+        "--output_mode",
+        type=_parse_output_mode,
+        default=DEFAULT_OUTPUT_MODE,
+        metavar="MODE",
+        help="Octal permissions for generated output directories and files (default: 777).",
+    )
     return parser.parse_args()
+
+
+def _parse_output_mode(value):
+    try:
+        mode = int(str(value), 8)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid octal permission mode: {value}") from exc
+    if not 0 <= mode <= 0o777:
+        raise argparse.ArgumentTypeError(f"permission mode must be between 000 and 777: {value}")
+    return mode
 
 
 def _distributed_context():
@@ -71,8 +89,10 @@ def main(args=None):
     args = parse_args() if args is None else args
     local_rank, rank, world_size = _distributed_context()
     device = torch.device(f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu")
+    output_mode = getattr(args, "output_mode", DEFAULT_OUTPUT_MODE)
 
     os.makedirs(args.output_folder, exist_ok=True)
+    os.chmod(args.output_folder, output_mode)
     model = load_backbone(model=args.backbone_model, ckpt_path=args.ckpt).to(device).eval()
     transform = get_custom_transformer(args.backbone_model)
 
@@ -97,6 +117,7 @@ def main(args=None):
         cluster_iterations=args.cluster_iterations,
         min_instances=args.min_instances,
         save_dtype=args.save_dtype,
+        output_mode=output_mode,
     )
 
 

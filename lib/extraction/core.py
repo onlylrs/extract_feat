@@ -75,13 +75,37 @@ def extract_sample_features_streaming(
     return torch.cat(outputs, dim=0), stats
 
 
-def save_sample_features(features, output_path):
+def _validate_output_mode(output_mode):
+    if not isinstance(output_mode, int) or not 0 <= output_mode <= 0o777:
+        raise ValueError(f"output_mode must be an integer between 0o000 and 0o777, got {output_mode!r}")
+
+
+def chmod_output_tree(output_folder, output_mode=0o777):
+    """Apply output_mode to an output directory and every non-symlink below it."""
+    _validate_output_mode(output_mode)
+    output_folder = Path(output_folder)
+    if not output_folder.exists():
+        return
+
+    if not output_folder.is_symlink():
+        output_folder.chmod(output_mode)
+    for root, directories, files in os.walk(output_folder, followlinks=False):
+        for name in directories + files:
+            path = Path(root) / name
+            if not path.is_symlink():
+                path.chmod(output_mode)
+
+
+def save_sample_features(features, output_path, output_mode=0o777):
+    _validate_output_mode(output_mode)
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.parent.chmod(output_mode)
     tmp_path = output_path.with_name(f"{output_path.name}.tmp.{os.getpid()}")
     try:
         torch.save(features, tmp_path)
         os.replace(tmp_path, output_path)
+        output_path.chmod(output_mode)
     except Exception:
         try:
             tmp_path.unlink()
@@ -127,7 +151,12 @@ def run_manifest_extraction(
     cluster_iterations=8,
     min_instances=None,
     save_dtype="float32",
+    output_mode=0o777,
 ):
+    _validate_output_mode(output_mode)
+    output_folder = Path(output_folder)
+    output_folder.mkdir(parents=True, exist_ok=True)
+    output_folder.chmod(output_mode)
     if world_size < 1:
         raise ValueError("world_size must be >= 1")
     if rank < 0 or rank >= world_size:
@@ -238,7 +267,11 @@ def run_manifest_extraction(
             log_fn(f"[ERROR] {slide_id}: {type(exc).__name__}: {exc}")
             continue
 
-        save_sample_features(_cast_feature_object(features, save_dtype), output_path)
+        save_sample_features(
+            _cast_feature_object(features, save_dtype),
+            output_path,
+            output_mode=output_mode,
+        )
         completed_samples += 1
         stats_parts = " ".join(f"{key}={value}" for key, value in sorted(stats.items()))
         log_fn(f"[DONE] {slide_id}: {stats_parts} output={output_path}")
@@ -248,3 +281,4 @@ def run_manifest_extraction(
         f"failed_samples={failed_samples} skipped_existing={skipped_existing} "
         f"skipped_duplicate={skipped_duplicate}"
     )
+    chmod_output_tree(output_folder, output_mode)

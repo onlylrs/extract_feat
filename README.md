@@ -54,6 +54,9 @@ CUDA_VISIBLE_DEVICES=0 ./run_extract.sh \
 
 Other configs see `parse_args()` in `extract_features.py`.
 
+Generated output directories and files are recursively set to permission mode `777` by default.
+Use `--output_mode 775` (or change `DEFAULT_OUTPUT_MODE` in `extract_features.py`) to adjust it.
+
 POH SmartCyto backbone：
 
 ```bash
