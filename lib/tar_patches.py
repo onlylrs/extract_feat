@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import tarfile
 from dataclasses import dataclass
@@ -30,7 +31,27 @@ PatchEntry = Path | TarPatchRef
 def discover_patch_entries(slide_path: str | Path) -> list[PatchEntry]:
     """Discover loose images or uncompressed TAR members, never both."""
     slide_dir = Path(slide_path)
-    shards = sorted(slide_dir.glob("shard-*.tar"))
+    shards = sorted(slide_dir.glob("*.tar"))
+    index_path = slide_dir / "index.json"
+    if shards and index_path.is_file():
+        with index_path.open(encoding="utf-8") as handle:
+            index = json.load(handle)
+        patches = index.get("patches") if isinstance(index, dict) else None
+        if isinstance(patches, list) and patches and all(
+            isinstance(patch, dict) and isinstance(patch.get("shard"), str)
+            for patch in patches
+        ):
+            # An indexed export may retain TARs from an earlier export.
+            # Only read the shards referenced by its current patch index.
+            shard_names = sorted({patch["shard"] for patch in patches})
+            shards = []
+            for name in shard_names:
+                if Path(name).name != name or not name.endswith(".tar"):
+                    raise ValueError(f"Invalid indexed TAR shard: {name!r}")
+                shard = slide_dir / name
+                if not shard.is_file():
+                    raise FileNotFoundError(f"Indexed TAR shard not found: {shard}")
+                shards.append(shard)
     if shards:
         entries: list[PatchEntry] = []
         for shard in shards:

@@ -29,8 +29,9 @@ Example input.txt:
 （引号可有可无）
 
 每行目录既可以包含普通 JPEG/PNG patch，也可以包含
-`shard-000000.tar` 形式的 TAR 分片；程序会自动识别。检测到 TAR 后只读取分片成员，
-不会重复读取同目录下的 `preview/` 样本。
+未压缩的 `*.tar` 分片（如 `shard-000000.tar` 或 `ABN0000047_0001.tar`）；程序会自动识别。
+检测到 TAR 后只读取分片成员，不会重复读取同目录下的 `preview/`、`sample/` 样本。
+如果 `index.json` 的 `patches` 列表指定了 `shard`，只读取索引引用的分片，避免重复读取旧分片。
 
 If input.txt is relative path, add `--patch_root`. Example:
 
@@ -67,7 +68,7 @@ CUDA_VISIBLE_DEVICES=0 ./run_extract.sh \
 ```
 
 CROWN backbone（默认权重路径为
-`/jhcnas6/Private/temp/X_Ckpts/crono_ckpts/CROWN.pth`）：
+`/jhcnas6/Cytology/Private/temp/X_Ckpts/crown_ckpts/CROWN.pth`）：
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 ./run_extract.sh \

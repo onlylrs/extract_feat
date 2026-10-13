@@ -5,7 +5,7 @@ import torch
 from torchvision import transforms
 
 
-DEFAULT_CROWN_CKPT = Path("/jhcnas6/Private/temp/X_Ckpts/crono_ckpts/CROWN.pth")
+DEFAULT_CROWN_CKPT = Path("/jhcnas6/Cytology/Private/temp/X_Ckpts/crown_ckpts/CROWN.pth")
 
 
 def get_crown_model(device, ckpt_path=None):
